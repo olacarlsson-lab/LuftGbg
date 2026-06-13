@@ -29,9 +29,31 @@ function evalPM25(v) { if (v < 10) return 0; if (v < 25) return 1; if (v < 50) r
 function evalNO2(v)  { if (v < 20) return 0; if (v < 40) return 1; if (v < 100) return 2; return 3; }
 function evalPM10(v) { if (v < 20) return 0; if (v < 50) return 1; return 2; }
 
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+// Hämtar luftdata med retry. API:et returnerar ibland en HTML-felsida i stället
+// för JSON (transient fel), så vi kontrollerar svaret och försöker igen i stället
+// för att krascha. Returnerar null om alla försök misslyckas.
+async function fetchAirData(attempts = 4) {
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const res = await fetch(AIR_URL);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const text = await res.text();
+      const trimmed = text.trimStart();
+      if (trimmed.startsWith('<')) throw new Error('Fick HTML i stället för JSON');
+      return JSON.parse(text);
+    } catch (err) {
+      console.warn(`Luftdata-hämtning misslyckades (försök ${i + 1}/${attempts}): ${err.message}`);
+      if (i < attempts - 1) await sleep(2000 * 2 ** i); // 2s, 4s, 8s
+    }
+  }
+  return null;
+}
+
 async function fetchLevel() {
-  const res  = await fetch(AIR_URL);
-  const data = await res.json();
+  const data = await fetchAirData();
+  if (!data) return null;
   const results = data.results || [];
 
   const measurements = {};
